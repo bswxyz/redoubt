@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 /** True when the visitor prefers reduced motion. SSR-safe (false on the server). */
 export function useReducedMotion(): boolean {
@@ -86,4 +86,37 @@ export function useMounted(): boolean {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   return mounted;
+}
+
+/* ------------------------------------------------------------------
+   Shared pause switch (WCAG 2.2.2). One control — the toggle in the
+   ops-feed terminal bar — pauses every long-running animation on the
+   page: the typing loop AND the threat-graph alert pulses. It lives
+   at module level so the separate client islands stay in sync
+   without a provider. Resets on each page load, deliberately.
+   ------------------------------------------------------------------ */
+let motionPaused = false;
+const pauseListeners = new Set<(paused: boolean) => void>();
+
+export function getMotionPaused(): boolean {
+  return motionPaused;
+}
+
+export function setMotionPaused(paused: boolean): void {
+  if (paused === motionPaused) return;
+  motionPaused = paused;
+  pauseListeners.forEach((fn) => fn(paused));
+}
+
+/** Imperative subscription — for effects that manage their own rAF loops. */
+export function subscribeMotionPaused(fn: (paused: boolean) => void): () => void {
+  pauseListeners.add(fn);
+  return () => {
+    pauseListeners.delete(fn);
+  };
+}
+
+/** React view of the shared switch. SSR renders "not paused". */
+export function useMotionPaused(): boolean {
+  return useSyncExternalStore(subscribeMotionPaused, getMotionPaused, () => false);
 }

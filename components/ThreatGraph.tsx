@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useReducedMotion } from '@/lib/hooks';
+import { getMotionPaused, subscribeMotionPaused, useReducedMotion } from '@/lib/hooks';
 
 /* ============================================================
    Redoubt's signature: a force-directed threat graph on canvas.
@@ -136,6 +136,15 @@ export default function ThreatGraph() {
 
     let hover = -1;
 
+    /* WCAG 2.2.2 — the pause toggle in the ops-feed terminal bar freezes
+       this loop (and its alert pulses) too. Declared before resize/hover
+       handlers so their static-frame redraws can consult them. */
+    let paused = getMotionPaused();
+    let visible = true;
+    let running = false;
+    let raf = 0;
+    let lastT = 0;
+
     /* ---- physics: repulsion + edge springs + soft centring ---- */
     const step = (tm: number) => {
       const rep = W * H * 0.0075; // repulsion scales with the stage
@@ -268,7 +277,7 @@ export default function ThreatGraph() {
       canvas.width = Math.max(1, Math.floor(w * d));
       canvas.height = Math.max(1, Math.floor(h * d));
       ctx.setTransform(d, 0, 0, d, 0, 0);
-      if (reduced) draw(0);
+      if (reduced || !running) draw(lastT);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
@@ -287,14 +296,14 @@ export default function ThreatGraph() {
       if (best !== hover) {
         hover = best;
         canvas.style.cursor = hover >= 0 ? 'crosshair' : 'default';
-        if (reduced) draw(0);
+        if (reduced || !running) draw(lastT);
       }
     };
     const onLeave = () => {
       if (hover !== -1) {
         hover = -1;
         canvas.style.cursor = 'default';
-        if (reduced) draw(0);
+        if (reduced || !running) draw(lastT);
       }
     };
     canvas.addEventListener('pointermove', onMove);
@@ -303,13 +312,12 @@ export default function ThreatGraph() {
     /* ---- theme flips re-read the palette ---- */
     const mo = new MutationObserver(() => {
       readPalette();
-      if (reduced) draw(0);
+      if (reduced || !running) draw(lastT);
     });
     mo.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 
-    let raf = 0;
-    let running = true;
     let io: IntersectionObserver | null = null;
+    let unsubPause: (() => void) | null = null;
 
     if (reduced) {
       /* settle synchronously, paint one static frame — no loop */
@@ -323,20 +331,31 @@ export default function ThreatGraph() {
           step(t);
           draw(t);
           last = t;
+          lastT = t;
         }
         raf = requestAnimationFrame(loop);
       };
-      io = new IntersectionObserver((entries) => {
-        const vis = entries[0].isIntersecting;
-        if (vis && !running) {
+      /* run only while on-screen AND not paused by the ops-feed toggle */
+      const sync = () => {
+        const should = visible && !paused;
+        if (should && !running) {
           running = true;
           raf = requestAnimationFrame(loop);
-        } else if (!vis) {
+        } else if (!should) {
           running = false;
         }
+      };
+      io = new IntersectionObserver((entries) => {
+        visible = entries[0].isIntersecting;
+        sync();
       }, { threshold: 0 });
       io.observe(canvas);
-      raf = requestAnimationFrame(loop);
+      unsubPause = subscribeMotionPaused((p) => {
+        paused = p;
+        sync();
+      });
+      sync();
+      if (!running) draw(lastT); // effect (re)ran while paused — paint a frame
     }
 
     return () => {
@@ -345,6 +364,7 @@ export default function ThreatGraph() {
       ro.disconnect();
       mo.disconnect();
       io?.disconnect();
+      unsubPause?.();
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerleave', onLeave);
     };

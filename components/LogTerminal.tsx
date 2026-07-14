@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useInView, useReducedMotion } from '@/lib/hooks';
+import { setMotionPaused, useInView, useMotionPaused, useReducedMotion } from '@/lib/hooks';
 
 /* ============================================================
    Redoubt's second signature: an ops feed that types itself.
@@ -48,6 +48,7 @@ const SEV_MARK: Record<Sev, string> = {
 
 export default function LogTerminal() {
   const reduced = useReducedMotion();
+  const paused = useMotionPaused();
   const [wrapRef, inView] = useInView<HTMLDivElement>({ threshold: 0.15 }, false);
   /** null → static full log (server render, no-JS, reduced motion). */
   const [pos, setPos] = useState<{ li: number; ch: number } | null>(null);
@@ -62,9 +63,10 @@ export default function LogTerminal() {
     setPos({ li: 0, ch: 0 });
   }, [reduced]);
 
-  /* one timeout per tick; paused whenever the terminal is off-screen */
+  /* one timeout per tick; paused whenever the terminal is off-screen
+     or the visitor hits the pause toggle (WCAG 2.2.2) */
   useEffect(() => {
-    if (!pos || reduced || !inView) return;
+    if (!pos || reduced || !inView || paused) return;
     const line = LOG[pos.li];
     let delay: number;
     if (pos.ch < line.msg.length) {
@@ -84,7 +86,7 @@ export default function LogTerminal() {
       });
     }, delay);
     return () => clearTimeout(id);
-  }, [pos, reduced, inView]);
+  }, [pos, reduced, inView, paused]);
 
   /* keep the newest line in view */
   useEffect(() => {
@@ -102,6 +104,26 @@ export default function LogTerminal() {
         </span>
         <span className="term-title mono">redoubt · ops feed — us-east-1</span>
         <span className="term-cmd mono" aria-hidden="true">tail -f soc.events</span>
+        {/* pauses the typing loop AND the threat-graph pulses (WCAG 2.2.2).
+            Hidden without JS and under reduced motion — both already static. */}
+        <button
+          type="button"
+          className="term-pause"
+          onClick={() => setMotionPaused(!paused)}
+          aria-pressed={paused}
+          aria-label="Pause animations"
+          title="Pause animations"
+        >
+          {paused ? (
+            <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+              <path d="M3 1.5 L10.5 6 L3 10.5 Z" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+              <path d="M2.5 1.5h2.6v9H2.5zM6.9 1.5h2.6v9H6.9z" />
+            </svg>
+          )}
+        </button>
       </div>
       <div className="term-body mono" ref={bodyRef}>
         {LOG.slice(0, visible).map((line, i) => {
@@ -114,7 +136,12 @@ export default function LogTerminal() {
               <span className="log-tag">{line.tag}</span>
               <span className="log-msg">
                 {msg}
-                {partial && <span className="term-cursor" aria-hidden="true" />}
+                {partial && (
+                  <span
+                    className={`term-cursor${paused ? ' term-cursor--still' : ''}`}
+                    aria-hidden="true"
+                  />
+                )}
               </span>
             </div>
           );

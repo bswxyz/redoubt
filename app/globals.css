@@ -373,6 +373,21 @@ h2 { font-size: clamp(1.9rem, 4.2vw, 3rem); }
 .term-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--term-faint); opacity: 0.55; }
 .term-title { font-size: 0.72rem; color: var(--term-dim); letter-spacing: 0.04em; }
 .term-cmd { margin-left: auto; font-size: 0.68rem; color: var(--term-faint); }
+/* pause/play toggle — hidden without JS (log is already static);
+   reduced-motion visitors get static renders, so it hides there too (see below) */
+.term-pause {
+  display: none;
+  width: 26px; height: 22px; padding: 0;
+  align-items: center; justify-content: center;
+  background: transparent;
+  border: 1px solid var(--term-line);
+  border-radius: 6px;
+  color: var(--term-dim);
+  cursor: pointer;
+}
+html.js .term-pause { display: inline-flex; }
+.term-pause:hover { color: var(--term-ink); border-color: var(--term-dim); }
+.term-pause svg { width: 10px; height: 10px; fill: currentColor; }
 .term-body {
   height: clamp(320px, 42vw, 400px);
   overflow-y: auto;
@@ -660,4 +675,5 @@ h2 { font-size: clamp(1.9rem, 4.2vw, 3rem); }
   .js .hero-title .line > span { transform: none !important; animation: none !important; }
   .term-cursor { animation: none !important; opacity: 0.7; }
   .cap:hover, .plan:hover, .btn-primary:hover { transform: none; }
+  html.js .term-pause { display: none; } /* nothing left to pause — all static */
 }
